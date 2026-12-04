@@ -970,13 +970,12 @@ fn emit_placement_events(pins: &[Pin], placed: &[matching::Placed], unplaced: &[
     );
 }
 
-/// The binary allocates through mimalloc, as the reference allocates through the tcmalloc its
-/// Bazel build links (`malloc = @tcmalloc`); see Cargo.toml for the pin.
-/// Not when this file is built into the library as `cli_main` (feature `suite`): the suite
-/// binary that links the library defines the allocator itself.
-#[cfg(all(feature = "mimalloc", not(feature = "suite")))]
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+// On Linux the whole binary (Rust, C and C++) allocates through TCMalloc, as the reference does: naming
+// the crate links it in place of `malloc` and `operator new`. See Cargo.toml for the pin.
+// Not when this file is built into the library as `cli_main` (feature `suite`): the suite's binaries link
+// it themselves.
+#[cfg(all(feature = "tcmalloc", not(feature = "suite")))]
+extern crate vyges_tcmalloc_lib;
 
 pub fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

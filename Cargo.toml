@@ -14,8 +14,8 @@ repository = "https://github.com/vyges-tools/ppl"
 suite = []
 
 # The binary's allocator (see [dependencies]). Opt-in, so engines that link this library do not
-# build it; the builds that ship the binary pass `--features mimalloc`.
-mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+# build it; the builds that ship the binary pass `--features tcmalloc`.
+tcmalloc = ["dep:vyges-tcmalloc-lib"]
 
 [dependencies]
 # The database is the substrate and the output: ppl reads the tracks and terminals and
@@ -28,18 +28,10 @@ vyges-events = { git = "https://github.com/vyges-tools/events.git", branch = "ma
 vyges-loom = { git = "https://github.com/vyges-tools/loom", branch = "main" }
 serde_json = "1"
 
-# The binary's global allocator. The reference build links tcmalloc for all of its code
-# (BUILD.bazel `malloc = @tcmalloc`), not the system allocator; mimalloc measured fastest and
-# smallest of tcmalloc / jemalloc / mimalloc on a like-for-like trial. Pinned exactly:
-# libmimalloc-sys 0.1.44 bundles mimalloc v2 by default (0.1.45 on default to v3).
-mimalloc = { version = "=0.1.48", default-features = false, optional = true }
-libmimalloc-sys = { version = "=0.1.44", default-features = false, optional = true }
-
-# On Linux the allocator also REPLACES malloc/free process-wide (`override`), so C++ code linked
-# into the binary allocates through it too, as the reference's statically linked tcmalloc does for
-# all of its code. Not on macOS, where the system zone allocator is left alone.
-[target.'cfg(target_os = "linux")'.dependencies]
-libmimalloc-sys = { version = "=0.1.44", default-features = false, features = ["override"], optional = true }
+# The binary's allocator on Linux: the TCMalloc the reference links for all of its code (BUILD.bazel
+# `malloc = @tcmalloc`), at its version. The crate is empty elsewhere, where the reference keeps the
+# system allocator too.
+vyges-tcmalloc-lib = { git = "https://github.com/vyges-tools/tcmalloc-lib.git", branch = "main", optional = true }
 
 # Local development against the sibling checkouts. Patches are only honored from the root
 # manifest, so this is a no-op for downstream consumers pulling us by git.

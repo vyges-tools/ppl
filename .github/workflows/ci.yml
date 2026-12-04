@@ -51,7 +51,7 @@ jobs:
       # No --locked: Cargo.lock is gitignored here (as in opendb), and the [patch] resolves the
       # opendb crates to the freshly-checked-out siblings — let Cargo resolve.
       - name: Build
-        run: cargo build --release --features mimalloc --verbose
+        run: cargo build --release --features tcmalloc --verbose
       - name: Test
         # Tests only: LTO and codegen units cannot change a result (language rule), so a test
         # binary built without them tests the same code; release builds keep [profile.release].
