@@ -7,7 +7,7 @@ use crate::{define_slots, interval_from_rect, is_blocked, polygon, Boundary, Lay
 use vyges_opendb::Db;
 
 /// What the slot list is built from: the pin layers and the slot parameters (the command line's
-/// flags, or `set_place_config`'s block properties).
+/// flags, or `set_placer_config`'s block properties).
 #[derive(Debug, Clone)]
 pub struct SlotArgs {
     /// Layers for the left and right edges (horizontal pins).
@@ -276,15 +276,27 @@ pub fn layer_min_distance_pairs(text: &str, in_tracks: bool, level: impl Fn(&str
     by_level.into_values().collect()
 }
 
+/// The block property `set_placer_config` stores an option under: `placer_config_<option>`.
+///
+/// ⚠️ (OpenROAD #12386, in the b6cfa691 pin) the commands were renamed from `*_place_config` to
+/// `*_placer_config` with NO alias, and the stored properties moved with them from the
+/// `place_config_` prefix to `placer_config_`. A database written by the old command is not read.
+pub fn placer_config_property(option: &str) -> String {
+    format!("placer_config_{option}")
+}
+
 /// `IOPlacer::getSettings` + `applySettings` for a caller that set nothing of its own (the global
 /// placer's `buildSlotGrid`): the pin layers, corner avoidance and minimum distance that
-/// `set_place_config` stored in the block's properties. Each layer list is a set of routing
+/// `set_placer_config` stored in the block's properties. Each layer list is a set of routing
 /// levels, so it comes back in level order with a repeated name once; a name the technology does
 /// not have is dropped. The values are already in database units (or tracks).
+///
+/// ℹ️ The function keeps its pre-rename name: the global placer crate calls it.
 pub fn place_config_args(db: &Db) -> SlotArgs {
+    let prop = |option: &str| placer_config_property(option);
     let known: std::collections::HashSet<String> = db.layers_with_direction().unwrap_or_default().into_iter().map(|(l, _)| l).collect();
     let layers = |prop: &str| -> Vec<String> {
-        let names = db.block_string_property(prop).ok().flatten().unwrap_or_default();
+        let names = db.block_string_property(&placer_config_property(prop)).ok().flatten().unwrap_or_default();
         let mut by_level = std::collections::BTreeMap::new();
         for n in names.split_whitespace().filter(|n| known.contains(*n)) {
             by_level.entry(db.layer_get_routing_level(n)).or_insert_with(|| n.to_string());
@@ -292,22 +304,22 @@ pub fn place_config_args(db: &Db) -> SlotArgs {
         by_level.into_values().collect()
     };
     let mut params = Params::default();
-    if let Some(v) = db.block_int_property("place_config_io_pin_corner_avoidance").ok().flatten() {
+    if let Some(v) = db.block_int_property(&prop("io_pin_corner_avoidance")).ok().flatten() {
         params.corner_avoidance = v;
     }
-    if let Some(v) = db.block_int_property("place_config_io_pin_min_distance").ok().flatten() {
+    if let Some(v) = db.block_int_property(&prop("io_pin_min_distance")).ok().flatten() {
         params.min_distance = v;
-        params.min_distance_in_tracks = db.block_bool_property("place_config_io_pin_min_distance_in_tracks").ok().flatten().unwrap_or(false);
+        params.min_distance_in_tracks = db.block_bool_property(&prop("io_pin_min_distance_in_tracks")).ok().flatten().unwrap_or(false);
     }
     // `getSettings` (#12094): the stored "layer distance ..." pairs, a layer the technology does
     // not have as a routing layer dropped, keyed by routing level (a std::map, so level order and
     // a repeated layer's last value), with their own in-tracks flag.
-    let text = db.block_string_property("place_config_io_pin_layer_min_distance").ok().flatten().unwrap_or_default();
-    let in_tracks = db.block_bool_property("place_config_io_pin_layer_min_distance_in_tracks").ok().flatten().unwrap_or(false);
+    let text = db.block_string_property(&prop("io_pin_layer_min_distance")).ok().flatten().unwrap_or_default();
+    let in_tracks = db.block_bool_property(&prop("io_pin_layer_min_distance_in_tracks")).ok().flatten().unwrap_or(false);
     params.layer_min_distance = layer_min_distance_pairs(&text, in_tracks, |n| {
         if known.contains(n) { db.layer_get_routing_level(n) } else { 0 }
     });
-    SlotArgs { hor: layers("place_config_io_pin_hor_layers"), ver: layers("place_config_io_pin_ver_layers"), params, hor_length: None, ver_length: None }
+    SlotArgs { hor: layers("io_pin_hor_layers"), ver: layers("io_pin_ver_layers"), params, hor_length: None, ver_length: None }
 }
 
 /// One line of [`min_distance_lines`], in the logger's three kinds.
@@ -368,7 +380,7 @@ pub fn min_distance_lines_with(
     out
 }
 
-/// Upstream rule (`ppl::parse_min_distance`, place_pins' and set_place_config's Tcl, #12094):
+/// Upstream rule (`ppl::parse_min_distance`, place_pins' and set_placer_config's Tcl, #12094):
 /// in tracks, a decimal whole number above zero (`^0*([1-9][0-9]*)$`, leading zeros dropped, so
 /// `010` is ten and `0x4` is refused), else PPL-0124; in microns, digits with an optional point
 /// (`^([0-9]+\.?[0-9]*|\.[0-9]+)$`) that read as non-zero, else PPL-0130, then
@@ -432,7 +444,7 @@ pub fn parse_layer_min_distance(
 mod tests {
     use super::*;
 
-    // Nangate45 as upstream's place_config test reads it: DBU 2000, metal2 (vertical pins) track
+    // Nangate45 as upstream's placer_config test reads it: DBU 2000, metal2 (vertical pins) track
     // pitch 0.19 um = 380, metal3 (horizontal pins) 0.14 um = 280; metal4 a routing layer not used
     // for pins; via1 a cut layer.
     fn level(l: &str) -> i32 {
@@ -455,7 +467,7 @@ mod tests {
     }
 
     /// Upstream rule (`IOPlacer::reportMinDistances` + `getMinDistanceInTracks`, OpenROAD #12094,
-    /// in the f11b4276 pin), every line its test `ppl/test/place_config.ok` prints for a run:
+    /// in the f11b4276 pin), every line its test `ppl/test/placer_config.ok` prints for a run:
     /// no list and no distance gives the default line; a list gives PPL-0126 over every pin layer
     /// in level order (a listed layer its own value, the rest the run's distance or the 2-track
     /// default; microns over the pitch rounded up); a listed layer that is not a pin layer warns
@@ -469,7 +481,7 @@ mod tests {
         assert_eq!(lines(&Params { layer_min_distance: stored, ..Params::default() }), vec![info("metal2 3, metal3 4")]);
         let one = vec![("metal3".to_string(), 1, true)];
         assert_eq!(lines(&Params { layer_min_distance: one, ..Params::default() }), vec![info("metal2 2, metal3 1")]);
-        // set_place_config -io_pin_min_distance 0.38 -io_pin_layer_min_distance {metal3 0.28}
+        // set_placer_config -io_pin_min_distance 0.38 -io_pin_layer_min_distance {metal3 0.28}
         let um = vec![("metal3".to_string(), 560, false)];
         assert_eq!(lines(&Params { min_distance: 760, layer_min_distance: um, ..Params::default() }), vec![info("metal2 2, metal3 2")]);
         // ... -io_pin_layer_min_distance {metal4 1} -io_pin_min_distance_in_tracks: 0.38 um is
@@ -499,6 +511,18 @@ mod tests {
         assert_eq!(crate::slot_step(&Params::default().for_layer("metal2"), 380), 760);
     }
 
+    /// Upstream rule (`getSettings` + the `set_placer_config` Tcl, OpenROAD #12386): every stored
+    /// option lives in a block property named `placer_config_<option>` (it was `place_config_`
+    /// before the rename, which kept no alias).
+    #[test]
+    fn stored_settings_are_read_from_placer_config_properties() {
+        assert_eq!(placer_config_property("io_pin_hor_layers"), "placer_config_io_pin_hor_layers");
+        assert_eq!(
+            placer_config_property("io_pin_layer_min_distance_in_tracks"),
+            "placer_config_io_pin_layer_min_distance_in_tracks"
+        );
+    }
+
     /// Upstream rule (`getSettings`, #12094): the stored pairs by routing level, a non-routing or
     /// unknown layer dropped, the in-tracks flag their own.
     #[test]
@@ -511,7 +535,7 @@ mod tests {
     }
 
     /// Upstream rule (`ppl::parse_min_distance` / `parse_layer_min_distance`, #12094), each error
-    /// `place_config.ok` prints, and the values it accepts (DBU 2000).
+    /// `placer_config.ok` prints, and the values it accepts (DBU 2000).
     #[test]
     fn min_distances_are_checked_as_the_reference_checks_them() {
         let lv = |l: &str| if l == "nope" { None } else { Some(level(l)) };

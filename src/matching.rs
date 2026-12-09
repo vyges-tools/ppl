@@ -481,7 +481,7 @@ fn displacement_line(net: &Netlist, placed: &[Placed], dbu: i32) -> String {
 }
 
 /// `IOPlacer::runHungarianMatching(minimize_displacement)` on `db`, with the settings
-/// `set_place_config` stored in the block (`applySettings`) and the default section size — the
+/// `set_placer_config` stored in the block (`applySettings`) and the default section size — the
 /// call the global placer's `-place_ios` makes once Nesterov placement is done. Nothing but the
 /// reference's call sequence; each stage is a function above.
 pub fn run_hungarian_matching(db: &mut Db, minimize_displacement: bool, log: &mut vyges_events::logger::Logger) -> Result<(), Fail> {

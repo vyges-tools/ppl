@@ -88,7 +88,7 @@ pub struct Params {
     /// `set_pin_thick_multiplier`, which widens a pin and so pushes the outermost slots inward.
     pub thickness_multiplier_h: f64,
     pub thickness_multiplier_v: f64,
-    /// `-layer_min_distance` / `set_place_config -io_pin_layer_min_distance`: per pin layer, a
+    /// `-layer_min_distance` / `set_placer_config -io_pin_layer_min_distance`: per pin layer, a
     /// minimum distance and its in-tracks flag, in routing-level order. A listed layer takes its own
     /// value in place of `min_distance` (see [`Params::for_layer`]).
     pub layer_min_distance: Vec<(String, i32, bool)>,

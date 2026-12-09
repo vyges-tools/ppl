@@ -81,8 +81,8 @@ USAGE:
   vyges physical ppl --help
 
 OPTIONS:
-  --hor-layers L,…       layers carrying pins on the LEFT and RIGHT edges (else set_place_config's)
-  --ver-layers L,…       layers carrying pins on the BOTTOM and TOP edges (else set_place_config's)
+  --hor-layers L,…       layers carrying pins on the LEFT and RIGHT edges (else set_placer_config's)
+  --ver-layers L,…       layers carrying pins on the BOTTOM and TOP edges (else set_placer_config's)
   --min-distance D       minimum spacing between pins, in MICRONS
                          (omitted: candidates every 2 tracks — not 'no spacing')
   --min-distance-in-tracks   read --min-distance as a count of candidate slots instead
@@ -315,7 +315,7 @@ fn edge_name(e: Edge) -> &'static str {
 
 use vyges_ppl::session::Prepared;
 
-/// The run's pin layers: each direction from its switch, else from `set_place_config`'s stored
+/// The run's pin layers: each direction from its switch, else from `set_placer_config`'s stored
 /// list (`applySettings`: `hor_layers_`/`ver_layers_` filled only when empty).
 fn run_layers(opts: &Opts, db: &Db) -> (Vec<String>, Vec<String>) {
     let (hor, ver) = (layer_list(opts, "hor-layers"), layer_list(opts, "ver-layers"));
@@ -347,21 +347,31 @@ fn apply_settings(mut given: Params, stored: &Params) -> Params {
     given
 }
 
+/// PPL-0017 / PPL-0018: no pin layers for one direction, from the switch or the stored config.
+/// The text names `set_placer_config` since OpenROAD #12386 (the b6cfa691 pin).
+fn missing_layers_error(horizontal: bool) -> String {
+    if horizontal {
+        "[ERROR PPL-0017] -hor_layers or set_placer_config -io_pin_hor_layers is required.".into()
+    } else {
+        "[ERROR PPL-0018] -ver_layers or set_placer_config -io_pin_ver_layers is required.".into()
+    }
+}
+
 fn prepare(opts: &Opts) -> Result<Prepared, String> {
     let db = Db::open(&opts.odb).map_err(|e| format!("cannot read {}: {e}", opts.odb))?;
     let dbu = db.dbu_per_micron();
     if dbu <= 0 {
         return Err("no DBU scale".into());
     }
-    // `applySettings`: what `set_place_config` stored on the block stands in for each switch
+    // `applySettings`: what `set_placer_config` stored on the block stands in for each switch
     // this run did not give — see [`apply_settings`].
     let stored = vyges_ppl::session::place_config_args(&db);
     let (hor, ver) = run_layers(opts, &db);
     if hor.is_empty() {
-        return Err("[ERROR PPL-0017] -hor_layers or set_place_config -io_pin_hor_layers is required.".into());
+        return Err(missing_layers_error(true));
     }
     if ver.is_empty() {
-        return Err("[ERROR PPL-0018] -ver_layers or set_place_config -io_pin_ver_layers is required.".into());
+        return Err(missing_layers_error(false));
     }
     // `place_pins`' Tcl (#12094): the in-tracks flag needs a distance or a per-layer list
     // (PPL-0037); each distance is checked by `parse_min_distance` (tracks, or microns to DBU);
@@ -1026,7 +1036,21 @@ mod tests {
     }
 
     #[test]
-    fn a_setting_the_run_did_not_give_comes_from_set_place_config() {
+    fn a_run_with_no_pin_layers_names_set_placer_config() {
+        // Rule (place_pins' Tcl, OpenROAD #12386): the two errors as `ppl/test/placer_config.ok`
+        // prints them at the b6cfa691 pin.
+        assert_eq!(
+            missing_layers_error(true),
+            "[ERROR PPL-0017] -hor_layers or set_placer_config -io_pin_hor_layers is required."
+        );
+        assert_eq!(
+            missing_layers_error(false),
+            "[ERROR PPL-0018] -ver_layers or set_placer_config -io_pin_ver_layers is required."
+        );
+    }
+
+    #[test]
+    fn a_setting_the_run_did_not_give_comes_from_set_placer_config() {
         // Rule (IOPlacer::applySettings): corner avoidance < 0 takes the stored value; a minimum
         // distance of 0 takes the stored distance AND its in-tracks flag; given values stand.
         let stored = Params { corner_avoidance: 700, min_distance: 3, min_distance_in_tracks: true, ..Params::default() };
