@@ -125,7 +125,11 @@ pub struct Region {
 /// slot of that edge and layer inside the interval — `along >= begin` on bottom/right, `along <=
 /// end` on top/left — and ends just before the first slot from there that reaches the far end
 /// (`>= end`, resp. `<= begin`) or leaves the edge or layer. The range starts where the FIRST
-/// layer's run begins and ends where the LAST layer's run ends.
+/// NON-EMPTY layer's run begins and ends where the LAST non-empty layer's run ends.
+///
+/// ⚠️ (OpenROAD #12451) **A layer whose run is empty is skipped**: no slot of the layer inside
+/// the interval, or the first one inside already at the far end. It neither starts the range nor
+/// ends it, and the layers after it still count. `None` only when every layer is empty.
 pub fn constraint_slot_range(slots: &[Slot], c: &Constraint) -> Option<(usize, usize)> {
     let edge = c.interval.edge;
     let (begin, end) = (c.interval.begin, c.interval.end);
@@ -139,17 +143,21 @@ pub fn constraint_slot_range(slots: &[Slot], c: &Constraint) -> Option<(usize, u
     }
     let mut range: Option<(usize, usize)> = None;
     for layer in layers {
-        let start = slots.iter().position(|s| {
+        let Some(start) = slots.iter().position(|s| {
             s.edge == edge && s.layer == layer && if ascending { along(s) >= begin } else { along(s) <= end }
-        })?;
+        }) else {
+            continue;
+        };
         let stop = slots[start..]
             .iter()
             .position(|s| {
                 (if ascending { along(s) >= end } else { along(s) <= begin }) || s.edge != edge || s.layer != layer
             })
             .map_or(slots.len(), |k| start + k);
-        let last = stop.checked_sub(1)?;
-        range = Some((range.map_or(start, |r| r.0), last));
+        if stop == start {
+            continue;
+        }
+        range = Some((range.map_or(start, |r| r.0), stop - 1));
     }
     range
 }
@@ -1490,6 +1498,25 @@ mod tests {
         let top = Constraint { interval: crate::slots::Interval { edge: Edge::Top, begin: 300, end: 600 }, pins: vec![0] };
         // top indices 10.. hold x 1000, 900, ...: x <= 600 first at index 14, stop at x <= 300 (17).
         assert_eq!(constraint_slot_range(&s, &top), Some((14, 16)));
+    }
+
+    #[test]
+    fn a_layer_with_no_slots_in_the_interval_neither_starts_nor_ends_the_range() {
+        // Rule (createSectionsPerConstraint, OpenROAD #12451): a layer whose run inside the
+        // interval is empty is skipped; the range's first slot comes from the first NON-EMPTY
+        // layer and its last from the last non-empty one.
+        let slot = |x: i32, layer: &str| Slot { x, y: 0, layer: layer.into(), edge: Edge::Bottom, blocked: false };
+        // Layer "a" (indices 0..3): its first slot at or past 300 (700) is already past the far
+        // end 600 -- an empty run. Layer "b" (3..13): 300, 400, 500 are inside (5..7).
+        let mut s = vec![slot(100, "a"), slot(700, "a"), slot(800, "a")];
+        s.extend((0..10).map(|i| slot(100 + i * 100, "b")));
+        // Layer "c" (13..15): nothing at or past 300 at all.
+        s.extend([slot(100, "c"), slot(200, "c")]);
+        let c = Constraint { interval: crate::slots::Interval { edge: Edge::Bottom, begin: 300, end: 600 }, pins: vec![0] };
+        assert_eq!(constraint_slot_range(&s, &c), Some((5, 7)));
+        // Every layer empty: no range.
+        let empty = Constraint { interval: crate::slots::Interval { edge: Edge::Bottom, begin: 2000, end: 3000 }, pins: vec![0] };
+        assert_eq!(constraint_slot_range(&s, &empty), None);
     }
 
     #[test]
