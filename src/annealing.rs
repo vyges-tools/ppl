@@ -1309,8 +1309,8 @@ mod tests {
         let g = vec![Group { pins: vec![0, 1], ordered: false }];
         let mut st = state(&s, &p, &g, &[]);
         st.assignment = vec![2, 3];
-        for i in 0..s.len() {
-            st.used[i] = true;
+        for u in st.used.iter_mut().take(s.len()) {
+            *u = true;
         }
         assert_eq!(st.shift_group(0).unwrap(), MOVE_FAIL);
         assert_eq!((st.moved.clone(), st.prev_slots.clone()), (vec![0, 1], vec![2, 3]));
